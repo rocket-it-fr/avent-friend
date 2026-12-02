@@ -172,6 +172,12 @@ h1{font-family:'Great Vibes',cursive;font-weight:400;font-size:clamp(2.6rem,11vw
 .lueur{position:absolute;left:50%;top:95px;width:10px;height:10px;margin-left:-5px;border-radius:50%;z-index:1;background:#fff3c4;
   box-shadow:0 0 60px 40px rgba(255,236,170,.9);opacity:0;transition:opacity .6s}
 .cadeau.ouvert .lueur{opacity:1}
+/* ---------- Vidéo "pas maintenant" ---------- */
+.video-cadre{width:min(68vw,300px);aspect-ratio:9/16;border-radius:26px;overflow:hidden;border:3px solid var(--or);
+  box-shadow:0 0 50px rgba(232,194,106,.45);background:#000;animation:pop .6s cubic-bezier(.2,1.4,.4,1)}
+.video-cadre video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.video-texte{margin-top:16px;text-align:center;font-family:'Great Vibes',cursive;font-size:2.2rem;color:var(--or)}
+.scene-video{display:flex;flex-direction:column;align-items:center}
 /* ---------- Suspense des cases ---------- */
 .sans-ruban .boite::before,.sans-ruban .couvercle::before{display:none}
 .sans-ruban .boite,.sans-ruban .couvercle{border:2px solid var(--or)}
@@ -391,6 +397,7 @@ function ecranConnexion(msg = "") {
 async function connexion(code) {
   const d = await api({ code, action: "etat" });
   etat.code = code; etat.admin = !!d.admin; etat.jourMax = d.jourMax;
+  preparerVideo(d.video);
   ecrire("code", code); chargerOuvertes(); ecranCalendrier();
 }
 
@@ -455,8 +462,8 @@ async function clicCase(n, b) {
   ac();
   if (etat.occupe) return;
   if (n > etat.jourMax) {
-    SONS.verrou(); b.classList.remove("secoue"); void b.offsetWidth; b.classList.add("secoue");
-    toast(`Patience… cette case s'ouvre le ${n} décembre 🎄`);
+    b.classList.remove("secoue"); void b.offsetWidth; b.classList.add("secoue");
+    if (!videoPasMaintenant(n)) { SONS.verrou(); toast(`Patience… cette case s'ouvre le ${n} décembre 🎄`); }
     return;
   }
   etat.occupe = true;
@@ -493,6 +500,43 @@ async function clicCase(n, b) {
 /* =========================================================
    AFFICHAGE D'UNE CASE OUVERTE
    ========================================================= */
+/* Vidéo "pas maintenant" : préchargée pour démarrer instantanément */
+function preparerVideo(url) {
+  if (!url) { etat.video = null; return; }
+  if (!etat.video) {
+    const v = document.createElement("video");
+    v.playsInline = true; v.setAttribute("playsinline", ""); v.setAttribute("webkit-playsinline", "");
+    v.preload = "auto"; v.disablePictureInPicture = true; v.setAttribute("controlsList", "nodownload noplaybackrate");
+    etat.video = v;
+  }
+  if (etat.video.dataset.url !== url) { etat.video.dataset.url = url; etat.video.src = url; etat.video.load(); }
+}
+function videoPasMaintenant(n) {
+  const v = etat.video;
+  if (!v || document.querySelector(".video-voile")) return !!v;
+  const voile = el("div", "voile video-voile"), sc = el("div", "scene-video"), cadre = el("div", "video-cadre");
+  cadre.append(v); sc.append(cadre, el("div", "video-texte", `Rendez-vous le ${n} décembre !`));
+  voile.append(sc); document.body.append(voile);
+  let fini = false;
+  const fermer = () => { if (fini) return; fini = true; v.pause(); voile.style.transition = "opacity .3s"; voile.style.opacity = "0"; setTimeout(() => voile.remove(), 300); };
+  v.onended = () => setTimeout(fermer, 400);
+  voile.onclick = fermer;
+  try { v.currentTime = 0; } catch {}
+  const p = v.play();
+  if (p && p.catch) p.catch(() => { fermer(); SONS.verrou(); toast(`Patience… cette case s'ouvre le ${n} décembre 🎄`); });
+  return true;
+}
+
+/* Au retour sur l'app : on rafraîchit la date et le lien de la vidéo */
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !etat.code) return;
+  try {
+    const d = await api({ code: etat.code, action: "etat" });
+    preparerVideo(d.video);
+    if (!etat.admin && d.jourMax !== etat.jourMax) { etat.jourMax = d.jourMax; majCases(); }
+  } catch {}
+});
+
 /* Animation de révélation selon le jour (varie au fil du mois) */
 function styleDuJour(n, type) {
   // Bons : toujours à gratter, un sur deux à secouer d'abord
