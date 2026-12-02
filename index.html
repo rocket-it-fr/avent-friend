@@ -474,7 +474,7 @@ async function clicCase(n, b) {
       const [d] = await Promise.all([api(corps), attendre(dejaOuverte ? 0 : 1000)]);
       if (dejaOuverte) { await afficher(d, false, null); }
       else {
-        const st = styleDuJour(n);
+        const st = styleDuJour(n, d.type);
         if (st.secouer) await secouer(b.style.getPropertyValue("--fond"));
         await afficher(d, false, st.revele);
       }
@@ -494,13 +494,15 @@ async function clicCase(n, b) {
    AFFICHAGE D'UNE CASE OUVERTE
    ========================================================= */
 /* Animation de révélation selon le jour (varie au fil du mois) */
-function styleDuJour(n) {
+function styleDuJour(n, type) {
+  // Bons : toujours à gratter, un sur deux à secouer d'abord
+  if (type === "bon") return { secouer: n % 4 === 3, revele: "gratter" };
+  // Photos : roulement des trois effets
   return [
-    { secouer: true,  revele: "gratter" },
-    { secouer: false, revele: "developpe" },
     { secouer: true,  revele: "developpe" },
+    { secouer: false, revele: "developpe" },
     { secouer: false, revele: "gratter" }
-  ][n % 4];
+  ][n % 3];
 }
 
 /* Paquet à secouer 3 fois */
@@ -671,8 +673,13 @@ async function dessinerBon(d) {
   // bloc central centré verticalement
   x.font = "120px 'Great Vibes', cursive"; const lt = lignes(x, bon.titre || "Une surprise", 880);
   x.font = "600 48px Nunito, sans-serif"; const ld = bon.detail ? lignes(x, bon.detail, 860) : [];
-  const hauteur = lt.length * 130 + (ld.length ? 30 + ld.length * 66 : 0) + (bon.validite ? 70 : 0);
+  const emo = bon.emoji ? 190 : 0;
+  const hauteur = emo + lt.length * 130 + (ld.length ? 30 + ld.length * 66 : 0) + (bon.validite ? 70 : 0);
   y = Math.max(y + 140, 700 - hauteur / 2 + 90);
+  if (bon.emoji) {
+    x.font = "150px 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
+    x.fillText(bon.emoji, W / 2, y + 40); y += emo;
+  }
   x.fillStyle = "#fff6e3"; x.font = "120px 'Great Vibes', cursive";
   for (const l of lt) { x.fillText(l, W / 2, y); y += 130; }
   y += 30 - 130 + 66;
