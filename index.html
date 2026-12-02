@@ -250,6 +250,17 @@ async function api(body) {
   return d;
 }
 
+/* Envoi discret (sans attente de réponse), fonctionne même si la page se ferme */
+function signaler(body) {
+  try {
+    fetch(CONFIG.FUNCTION_URL, { method: "POST", keepalive: true,
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      body: JSON.stringify({ code: etat.code, ...body }) }).catch(() => {});
+  } catch {}
+}
+addEventListener("pagehide", () => etat.finTrace && etat.finTrace());
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && etat.finTrace) etat.finTrace(); });
+
 /* =========================================================
    SONS (générés, aucun fichier audio)
    ========================================================= */
@@ -463,6 +474,7 @@ async function clicCase(n, b) {
   if (etat.occupe) return;
   if (n > etat.jourMax) {
     b.classList.remove("secoue"); void b.offsetWidth; b.classList.add("secoue");
+    if (!etat.admin) signaler({ action: "tentative", jour: n });
     if (!videoPasMaintenant(n)) { SONS.verrou(); toast(`Patience… cette case s'ouvre le ${n} décembre 🎄`); }
     return;
   }
@@ -625,7 +637,17 @@ async function afficher(d, grand, revele = null) {
   carte.append(el("div", "jour", `✦ ${d.jour} DÉCEMBRE ✦`));
   const zone = el("div", "zone"); carte.append(zone);
   voile.append(carte); document.body.append(voile);
-  const close = () => { voile.style.transition = "opacity .25s"; voile.style.opacity = "0"; setTimeout(() => voile.remove(), 250); };
+  // Mesure du temps passé sur la case
+  const t0 = Date.now(); let envoye = false;
+  const finTrace = () => {
+    if (envoye || !d.trace_id) return; envoye = true;
+    signaler({ action: "fermer", trace_id: d.trace_id, duree: (Date.now() - t0) / 1000 });
+  };
+  etat.finTrace = finTrace;
+  const close = () => {
+    finTrace(); if (etat.finTrace === finTrace) etat.finTrace = null;
+    voile.style.transition = "opacity .25s"; voile.style.opacity = "0"; setTimeout(() => voile.remove(), 250);
+  };
   fermer.onclick = close;
   voile.onclick = (e) => { if (e.target === voile) close(); };
 
