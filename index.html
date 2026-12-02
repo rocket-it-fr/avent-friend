@@ -172,6 +172,19 @@ h1{font-family:'Great Vibes',cursive;font-weight:400;font-size:clamp(2.6rem,11vw
 .lueur{position:absolute;left:50%;top:95px;width:10px;height:10px;margin-left:-5px;border-radius:50%;z-index:1;background:#fff3c4;
   box-shadow:0 0 60px 40px rgba(255,236,170,.9);opacity:0;transition:opacity .6s}
 .cadeau.ouvert .lueur{opacity:1}
+/* ---------- Suspense des cases ---------- */
+.sans-ruban .boite::before,.sans-ruban .couvercle::before{display:none}
+.sans-ruban .boite,.sans-ruban .couvercle{border:2px solid var(--or)}
+.sans-ruban{scale:1.15}
+.polaroid{background:#fbf8f1;padding:12px 12px 48px;border-radius:4px;box-shadow:0 12px 34px #000b;transform:rotate(-2deg);animation:tombe .7s cubic-bezier(.2,1.2,.4,1)}
+.polaroid canvas{border-radius:2px;box-shadow:none}
+@keyframes tombe{from{transform:translateY(-40px) rotate(-8deg);opacity:0}to{transform:rotate(-2deg);opacity:1}}
+.developpe{animation:developpe 4.2s ease-out forwards}
+@keyframes developpe{0%{filter:brightness(3) contrast(.2) sepia(1) blur(16px)}35%{filter:brightness(1.9) contrast(.5) sepia(.9) blur(8px)}70%{filter:brightness(1.2) contrast(.85) sepia(.4) blur(2px)}100%{filter:none}}
+.zone-grattage{position:relative}
+.grattage{position:absolute;inset:0;width:100%;height:100%;border-radius:12px;pointer-events:auto;touch-action:none;cursor:pointer}
+.consigne{color:var(--or);margin:12px 0 0;animation:clignote 1.6s infinite}
+.apparait{opacity:0;animation:fondu .9s .3s forwards}
 @media (prefers-reduced-motion:reduce){.case.aujourdhui,.c24::after{animation:none}}
 </style>
 </head>
@@ -267,6 +280,10 @@ const SONS = {
   roulement(sec) { for (let t = 0; t < sec; t += 0.05) bruit(t, 0.07, 0.15 + 0.3 * (t / sec), 200); },
   coup() { note(65, 0, 0.7, "sine", 0.6); bruit(0, 0.4, 0.5, 140); },
   tic() { note(880, 0, 0.12, "triangle", 0.12); },
+  grelots(n) { for (let k = 0; k < 3 + n * 2; k++) { bruit(k * 0.06, 0.05, 0.05 + 0.04 * n, 6500); note(2000 + Math.random() * 700, k * 0.06, 0.18, "sine", 0.025 * n); } },
+  pop() { bruit(0, 0.12, 0.4, 1800); [1046, 1318, 1568, 2093].forEach((f, i) => cloche(f, 0.05 + i * 0.08, 0.1)); },
+  gratte() { bruit(0, 0.07, 0.07, 5000); },
+  declic() { bruit(0, 0.04, 0.5, 3000); bruit(0.08, 0.06, 0.3, 1500); },
   jingle() { // Jingle Bells (domaine public)
     const C = 523.25, D = 587.33, E = 659.25, F = 698.46, G = 783.99, b = 0.2;
     const s = [[E,1],[E,1],[E,2],[E,1],[E,1],[E,2],[E,1],[G,1],[C,1.5],[D,.5],[E,4],[F,1],[F,1],[F,1.5],[F,.5],[F,1],[E,1],[E,1],[E,.5],[E,.5],[E,1],[D,1],[D,1],[E,1],[D,2],[G,2]];
@@ -455,9 +472,12 @@ async function clicCase(n, b) {
     } else {
       if (!dejaOuverte) { b.classList.add("ouverte"); b.classList.remove("aujourdhui"); SONS.ouvrir(); }
       const [d] = await Promise.all([api(corps), attendre(dejaOuverte ? 0 : 1000)]);
-      const r = b.getBoundingClientRect();
-      if (!dejaOuverte) FX.confettis(r.left + r.width / 2, r.top + r.height / 2, 60);
-      await afficher(d, false);
+      if (dejaOuverte) { await afficher(d, false, null); }
+      else {
+        const st = styleDuJour(n);
+        if (st.secouer) await secouer(b.style.getPropertyValue("--fond"));
+        await afficher(d, false, st.revele);
+      }
     }
     etat.ouvertes.add(n); sauverOuvertes();
   } catch (e) {
@@ -473,32 +493,129 @@ async function clicCase(n, b) {
 /* =========================================================
    AFFICHAGE D'UNE CASE OUVERTE
    ========================================================= */
-async function afficher(d, grand) {
+/* Animation de révélation selon le jour (varie au fil du mois) */
+function styleDuJour(n) {
+  return [
+    { secouer: true,  revele: "gratter" },
+    { secouer: false, revele: "developpe" },
+    { secouer: true,  revele: "developpe" },
+    { secouer: false, revele: "gratter" }
+  ][n % 4];
+}
+
+/* Paquet à secouer 3 fois */
+function secouer(fond) {
+  return new Promise((fin) => {
+    const f = el("div", "finale"); document.body.append(f);
+    const s = el("div", "scene"), cad = el("div", "cadeau sans-ruban");
+    const rw = el("div", "rayons-wrap"); rw.append(el("div", "rayons"));
+    const boite = el("div", "boite"), couv = el("div", "couvercle"); couv.append(el("div", "noeud"));
+    if (fond) { boite.style.background = fond; couv.style.background = fond; }
+    cad.append(rw, el("div", "lueur"), boite, couv);
+    const ind = el("p", "indice", "Secoue-le ! Touche le paquet 3 fois");
+    s.append(cad, ind); f.append(s);
+    let n = 0;
+    f.onclick = async () => {
+      if (n >= 3) return;
+      n++; ac();
+      const a = 4 + n * 5;
+      cad.animate([{ transform: "rotate(0)" }, { transform: `rotate(${-a}deg) translateY(-${n * 4}px)` }, { transform: `rotate(${a}deg)` },
+        { transform: `rotate(${-a / 2}deg)` }, { transform: "rotate(0)" }], { duration: 350 + n * 130 });
+      SONS.grelots(n);
+      if (n < 3) { ind.textContent = n === 1 ? "Encore 2 fois…" : "Plus fort ! Une dernière fois…"; return; }
+      ind.style.visibility = "hidden";
+      await attendre(500);
+      cad.classList.add("ouvert"); SONS.pop();
+      FX.confettis(innerWidth / 2, innerHeight * 0.5, 120);
+      await attendre(1300);
+      f.style.transition = "opacity .5s"; f.style.opacity = "0";
+      await attendre(450); f.remove(); fin();
+    };
+  });
+}
+
+/* Carte à gratter posée sur la surprise */
+function gratter(zone, cv) {
+  return new Promise((fin) => {
+    const W = 500, H = Math.round(500 * cv.height / cv.width);
+    const g = document.createElement("canvas"); g.className = "grattage"; g.width = W; g.height = H;
+    const x = g.getContext("2d");
+    const gr = x.createLinearGradient(0, 0, W, H);
+    gr.addColorStop(0, "#f6dc95"); gr.addColorStop(0.5, "#c9a24a"); gr.addColorStop(1, "#f0cf7a");
+    x.fillStyle = gr; x.fillRect(0, 0, W, H);
+    x.fillStyle = "rgba(255,255,255,.3)";
+    for (let i = 0; i < 260; i++) { x.beginPath(); x.arc(Math.random() * W, Math.random() * H, Math.random() * 2 + 0.5, 0, 6.283); x.fill(); }
+    x.fillStyle = "#5a3a08"; x.textAlign = "center"; x.textBaseline = "middle";
+    x.font = "700 36px Cinzel, serif"; x.fillText("✦ GRATTE ICI ✦", W / 2, H / 2);
+    zone.append(g);
+    x.globalCompositeOperation = "destination-out"; x.lineCap = "round"; x.lineJoin = "round"; x.lineWidth = 64;
+    let bas = false, der = null, fini = false, cpt = 0;
+    const pos = (e) => { const r = g.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+    const verifier = () => {
+      if (fini) return;
+      const d = x.getImageData(0, 0, W, H).data; let vides = 0, tot = 0;
+      for (let i = 3; i < d.length; i += 4 * 37) { tot++; if (d[i] < 128) vides++; }
+      if (vides / tot > 0.55) {
+        fini = true; g.style.transition = "opacity .8s"; g.style.opacity = "0";
+        setTimeout(() => g.remove(), 800); fin();
+      }
+    };
+    const trace = (a, b) => { x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); if (++cpt % 5 === 0) { SONS.gratte(); verifier(); } };
+    g.addEventListener("pointerdown", (e) => { e.preventDefault(); ac(); bas = true; der = pos(e); try { g.setPointerCapture(e.pointerId); } catch {} trace(der, der); });
+    g.addEventListener("pointermove", (e) => { if (!bas) return; e.preventDefault(); const p = pos(e); trace(der, p); der = p; });
+    const stop = () => { bas = false; verifier(); };
+    g.addEventListener("pointerup", stop); g.addEventListener("pointercancel", stop);
+  });
+}
+
+/* =========================================================
+   AFFICHAGE D'UNE CASE OUVERTE
+   ========================================================= */
+async function afficher(d, grand, revele = null) {
   const voile = el("div", "voile"), carte = el("div", "carte");
   const fermer = el("button", "fermer", "×");
   carte.append(fermer);
   if (grand) carte.append(el("div", "grand-titre", "Joyeux Noël"));
   carte.append(el("div", "jour", `✦ ${d.jour} DÉCEMBRE ✦`));
-
-  if (d.type === "bon") {
-    const cv = await dessinerBon(d);
-    carte.append(cv);
-    const dl = el("button", "bouton", "⬇︎ Télécharger mon bon");
-    dl.onclick = () => telecharger(cv, d.jour);
-    carte.append(dl);
-  } else if (d.url) {
-    const attente = el("div", "vide", "✨ ✨ ✨"); carte.append(attente);
-    chargerPhoto(d.url).then((cv) => attente.replaceWith(cv)).catch(() => { attente.textContent = "La photo n'a pas pu se charger. Ferme et rouvre la case."; });
-  } else {
-    carte.append(el("div", "vide", "📷 La surprise de ce jour arrive bientôt…"));
-  }
-  if (d.message && !grand) carte.append(el("p", "message", d.message));
-
+  const zone = el("div", "zone"); carte.append(zone);
   voile.append(carte); document.body.append(voile);
-  if (!grand) { cloche(1318, 0.05, 0.08); }
   const close = () => { voile.style.transition = "opacity .25s"; voile.style.opacity = "0"; setTimeout(() => voile.remove(), 250); };
   fermer.onclick = close;
   voile.onclick = (e) => { if (e.target === voile) close(); };
+
+  // La révélation se déroule sans bloquer le reste de l'app
+  (async () => {
+    let cv = null;
+    try {
+      if (d.type === "bon") cv = await dessinerBon(d);
+      else if (d.url) { zone.append(el("div", "vide", "✨ ✨ ✨")); cv = await chargerPhoto(d.url); zone.innerHTML = ""; }
+    } catch {
+      zone.innerHTML = ""; zone.append(el("div", "vide", "La photo n'a pas pu se charger. Ferme et rouvre la case.")); return;
+    }
+    if (!cv) { zone.append(el("div", "vide", "📷 La surprise de ce jour arrive bientôt…")); }
+    else if (revele === "gratter") {
+      zone.classList.add("zone-grattage"); zone.append(cv);
+      const consigne = el("p", "consigne", "Gratte avec ton doigt pour découvrir ta surprise ✦");
+      carte.append(consigne);
+      await gratter(zone, cv);
+      consigne.remove(); SONS.pop();
+      FX.confettis(innerWidth / 2, innerHeight / 2, 90);
+    } else if (revele === "developpe") {
+      if (d.type === "photo") { const p = el("div", "polaroid"); p.append(cv); zone.append(p); } else zone.append(cv);
+      SONS.declic(); cv.classList.add("developpe");
+      await attendre(3400);
+      cloche(1318, 0, 0.08);
+    } else {
+      zone.append(cv);
+      if (!grand) cloche(1318, 0.05, 0.08);
+    }
+    if (cv && d.type === "bon") {
+      const dl = el("button", "bouton apparait", "⬇︎ Télécharger mon bon");
+      dl.onclick = () => telecharger(cv, d.jour);
+      carte.append(dl);
+    }
+    if (d.message && !grand) carte.append(el("p", "message apparait", d.message));
+  })();
 }
 
 function chargerPhoto(url) {
